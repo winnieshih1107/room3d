@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>照片 → 3D 虛擬空間</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0d0d0d; font-family: 'Segoe UI', system-ui, sans-serif;
+       color: #fff; overflow: hidden; user-select: none; }
+
+/* ── Upload ──────────────────────────────────────────── */
+#drop-zone { position: fixed; inset: 0; display: flex;
+             align-items: center; justify-content: center; z-index: 50; }
+#drop-zone.hidden { display: none; }
+.drop-box { border: 2px dashed rgba(255,255,255,0.2); border-radius: 20px;
+            padding: 44px 52px; text-align: center; max-width: 500px; width: 92%;
+            transition: border-color .2s, background .2s; cursor: pointer; }
+.drop-box:hover, .drop-box.drag-over {
+    border-color: #3b82f6; background: rgba(59,130,246,0.06); }
+.drop-box h1 { font-size: 1.6rem; font-weight: 700; margin-bottom: 6px; }
+.drop-box .sub { color: #555; font-size: 0.9rem; margin-bottom: 26px; line-height: 1.7; }
+.btn-primary { padding: 12px 34px; background: #2563eb; border-radius: 10px;
+               cursor: pointer; font-size: 1rem; border: none; color: white; transition: background .2s; }
+.btn-primary:hover { background: #1d4ed8; }
+.sep { margin: 26px 0; border: none; border-top: 1px solid rgba(255,255,255,0.07); }
+.manual-note { color: #444; font-size: 0.8rem; margin-bottom: 10px; }
+.file-row { display: flex; align-items: center; gap: 10px; margin: 6px 0;
+            font-size: 0.82rem; color: #666; }
+.file-row label { width: 56px; text-align: right; }
+.file-row input[type=file] { color: #888; }
+.btn-ghost { margin-top: 10px; padding: 8px 22px;
+             background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+             border-radius: 8px; cursor: pointer; font-size: 0.83rem; color: #bbb; transition: all .2s; }
+.btn-ghost:hover { background: rgba(255,255,255,0.1); }
+
+/* ── Loading ─────────────────────────────────────────── */
+#loading { position: fixed; inset: 0; background: rgba(13,13,13,0.96);
+           display: flex; flex-direction: column;
+           align-items: center; justify-content: center; z-index: 200; }
+#loading.hidden { display: none; }
+#loading-title { font-size: 1.05rem; font-weight: 600; margin-bottom: 18px; }
+#pb-outer { width: 320px; height: 5px; background: rgba(255,255,255,0.07); border-radius: 3px; }
+#pb-inner { height: 100%; background: #3b82f6; border-radius: 3px; width: 0; transition: width .4s; }
+#loading-sub { color: #444; font-size: 0.8rem; margin-top: 12px;
+               max-width: 320px; text-align: center; line-height: 1.6; }
+
+/* ── Viewer ──────────────────────────────────────────── */
+#viewer { position: fixed; inset: 0; }
+
+/* ── Top-left back btn ───────────────────────────────── */
+#back-btn { position: fixed; top: 20px; left: 20px;
+            background: rgba(10,10,10,0.78); backdrop-filter: blur(8px);
+            border: 1px solid rgba(255,255,255,0.08); border-radius: 10px;
+            padding: 9px 16px; cursor: pointer; font-size: 0.82rem; color: #888;
+            z-index: 100; display: none; transition: color .2s; }
+#back-btn:hover { color: white; }
+#back-btn.visible { display: block; }
+
+/* ── Right control panel ─────────────────────────────── */
+#panel { position: fixed; top: 20px; right: 20px;
+         background: rgba(10,10,10,0.84); backdrop-filter: blur(12px);
+         border: 1px solid rgba(255,255,255,0.07); border-radius: 16px;
+         padding: 18px; width: 240px; z-index: 100; display: none; }
+#panel.visible { display: block; }
+#panel h3 { font-size: 0.75rem; color: #444; letter-spacing: .1em;
+            text-transform: uppercase; margin-bottom: 14px; }
+.ctrl { margin: 10px 0; }
+.ctrl-lbl { display: flex; justify-content: space-between;
+            font-size: 0.78rem; color: #777; margin-bottom: 4px; }
+.ctrl-lbl span { color: #ccc; }
+input[type=range] { width: 100%; accent-color: #3b82f6; cursor: pointer; }
+.chk-row { display: flex; align-items: center; gap: 8px;
+           margin: 10px 0; font-size: 0.78rem; color: #666; }
+.chk-row input[type=checkbox] { accent-color: #3b82f6; cursor: pointer; }
+.mode-btns { display: flex; gap: 5px; margin-top: 14px; }
+.mode-btn { flex: 1; padding: 7px 2px;
+            background: rgba(255,255,255,0.04);
+            border: 1px solid rgba(255,255,255,0.09); border-radius: 7px;
+            color: #666; cursor: pointer; font-size: 0.72rem; text-align: center;
+            transition: all .2s; }
+.mode-btn:hover { background: rgba(255,255,255,0.08); color: #bbb; }
+.mode-btn.active { background: rgba(59,130,246,0.2); border-color: #3b82f6; color: #93c5fd; }
+
+/* ── Object mode: layer panel ────────────────────────── */
+#layer-panel { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+               background: rgba(10,10,10,0.84); backdrop-filter: blur(12px);
+               border: 1px solid rgba(255,255,255,0.07); border-radius: 14px;
+               padding: 14px 18px; z-index: 100; display: none; min-width: 440px; }
+#layer-panel.visible { display: block; }
+#layer-panel h4 { font-size: 0.75rem; color: #444; letter-spacing: .08em;
+                  text-transform: uppercase; margin-bottom: 10px; }
+.layer-rows { display: flex; gap: 8px; }
+.layer-card { flex: 1; background: rgba(255,255,255,0.04);
+              border: 1px solid rgba(255,255,255,0.08); border-radius: 8px;
+              padding: 8px; text-align: center; cursor: pointer; transition: all .2s; }
+.layer-card:hover { border-color: rgba(59,130,246,0.4); }
+.layer-card.sel { border-color: #3b82f6; background: rgba(59,130,246,0.12); }
+.layer-card .lname { font-size: 0.7rem; color: #888; margin-bottom: 4px; }
+.layer-card .lthumb { width: 56px; height: 38px; object-fit: cover;
+                      border-radius: 4px; display: block; margin: 0 auto 4px; }
+.eye-btn { font-size: 0.85rem; cursor: pointer; opacity: 0.5; }
+.eye-btn.on { opacity: 1; }
+.layer-actions { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+.layer-actions label { font-size: 0.75rem; color: #666; white-space: nowrap; }
+#layer-z { flex: 1; accent-color: #3b82f6; cursor: pointer; }
+#reset-btn { padding: 5px 14px; background: rgba(255,255,255,0.06);
+             border: 1px solid rgba(255,255,255,0.1); border-radius: 6px;
+             color: #aaa; cursor: pointer; font-size: 0.75rem; white-space: nowrap; }
+#reset-btn:hover { background: rgba(255,255,255,0.1); }
+
+/* ── Hint text ───────────────────────────────────────── */
+#hint { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+        color: #333; font-size: 0.76rem; pointer-events: none; z-index: 99; }
+</style>
+</head>
+<body>
+
+<!-- Upload -->
+<div id="drop-zone">
+ <div class="drop-box" id="drop-box">
+  <h1>照片 → 3D 空間</h1>
+  <p class="sub">拖曳一張室內照片，AI 自動估算深度<br>支援視差效果 / 3D 位移 / 物件自由移動</p>
+  <button class="btn-primary" onclick="document.getElementById('f-single').click()">選擇照片（AI 自動估算深度）</button>
+  <input type="file" id="f-single" accept="image/*" style="display:none">
+  <hr class="sep">
+  <p class="manual-note">已有 Python gen_depth.py 生成的深度圖？分開載入品質更佳</p>
+  <div class="file-row"><label>照片</label><input type="file" id="f-photo" accept="image/*"></div>
+  <div class="file-row"><label>深度圖</label><input type="file" id="f-depth" accept="image/*"></div>
+  <button class="btn-ghost" onclick="loadManual()">載入</button>
+ </div>
+</div>
+
+<!-- Loading -->
+<div id="loading" class="hidden">
+ <p id="loading-title">載入 AI 深度模型...</p>
+ <div id="pb-outer"><div id="pb-inner"></div></div>
+ <p id="loading-sub">首次使用需下載 AI 模型（約 50 MB），之後快取在本機</p>
+</div>
+
+<!-- Viewer canvas -->
+<div id="viewer"></div>
+
+<!-- Back -->
+<button id="back-btn" onclick="goBack()">← 重新選擇</button>
+
+<!-- Right panel -->
+<div id="panel">
+ <h3>效果控制</h3>
+ <div id="par-controls">
+  <div class="ctrl">
+   <div class="ctrl-lbl">深度強度 <span id="v-str">30</span></div>
+   <input type="range" id="s-str" min="0" max="100" value="30" oninput="setStr(+this.value)">
+  </div>
+  <div class="ctrl">
+   <div class="ctrl-lbl">視差靈敏度 <span id="v-sens">50</span></div>
+   <input type="range" id="s-sens" min="0" max="100" value="50" oninput="setSens(+this.value)">
+  </div>
+  <div class="ctrl">
+   <div class="ctrl-lbl">焦點平面 <span id="v-foc">50</span></div>
+   <input type="range" id="s-foc" min="0" max="100" value="50" oninput="setFoc(+this.value)">
+  </div>
+  <div class="chk-row">
+   <input type="checkbox" id="chk-invert" onchange="setInvert(this.checked)">
+   <label for="chk-invert">反轉深度（遠近顛倒時勾選）</label>
+  </div>
+ </div>
+ <div class="mode-btns">
+  <button class="mode-btn active" id="btn-par" onclick="setMode('parallax')">視差</button>
+  <button class="mode-btn"        id="btn-dis" onclick="setMode('displace')">3D 位移</button>
+  <button class="mode-btn"        id="btn-obj" onclick="setMode('object')">物件移動</button>
+ </div>
+</div>
+
+<!-- Layer panel (object mode) -->
+<div id="layer-panel">
+ <h4>深度圖層 — 點選圖層後可拖移物件，右鍵拖曳旋轉視角</h4>
+ <div class="layer-rows" id="layer-rows"></div>
+ <div class="layer-actions">
+  <label>前後深度</label>
+  <input type="range" id="layer-z" min="-200" max="200" value="0"
+         oninput="moveLayerZ(+this.value / 100)">
+  <button id="reset-btn" onclick="resetLayers()">重置位置</button>
+ </div>
+</div>
+
+<div id="hint">移動滑鼠改變視角</div>
+
+<script type="importmap">
+{
+ "imports": {
+   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+ }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { DragControls  } from 'three/addons/controls/DragControls.js';
+
+// ═══════════════════════════════════════════════════════
+// State
+// ═══════════════════════════════════════════════════════
+let photoUrl = null, depthUrl = null;
+let renderer, scene, camera, orbitCtrl;
+let parMesh, disMesh;
+let layerMeshes = [], dragCtrl = null, selLayer = -1;
+let curMode = 'parallax';
+let mouse = new THREE.Vector2(), tMouse = new THREE.Vector2();
+let sens = 0.5;
+let imgAspect = 16 / 9;
+
+// ═══════════════════════════════════════════════════════
+// File inputs
+// ═══════════════════════════════════════════════════════
+document.getElementById('f-single').onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    photoUrl = URL.createObjectURL(f);
+    runAutoDepth();
+};
+const box = document.getElementById('drop-box');
+box.ondragover = e => { e.preventDefault(); box.classList.add('drag-over'); };
+box.ondragleave = () => box.classList.remove('drag-over');
+box.ondrop = e => {
+    e.preventDefault(); box.classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f && f.type.startsWith('image/')) {
+        photoUrl = URL.createObjectURL(f); runAutoDepth();
+    }
+};
+window.loadManual = () => {
+    const fp = document.getElementById('f-photo').files[0];
+    const fd = document.getElementById('f-depth').files[0];
+    if (!fp) { alert('請選擇照片'); return; }
+    photoUrl = URL.createObjectURL(fp);
+    if (fd) { depthUrl = URL.createObjectURL(fd); launchViewer(); }
+    else     { runAutoDepth(); }
+};
+
+// ═══════════════════════════════════════════════════════
+// In-browser depth estimation
+// ═══════════════════════════════════════════════════════
+async function runAutoDepth() {
+    showLoad('載入 AI 深度模型...');
+    try {
+        const { pipeline, env } =
+            await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.3');
+        env.allowLocalModels = false;
+        setPb(5, '初始化模型...');
+        const pipe = await pipeline('depth-estimation',
+            'depth-anything/Depth-Anything-V2-Small-hf', {
+            device: 'webgpu', dtype: 'fp32',
+            progress_callback: p => {
+                if (p.status === 'downloading')
+                    setPb(5 + (p.progress ?? 0) * 0.75,
+                        `下載模型 ${Math.round(p.progress ?? 0)}%`);
+                else if (p.status === 'loading')
+                    setPb(82, '載入權重...');
+            }
+        });
+        setPb(88, '估算深度中...');
+        const res = await pipe(photoUrl);
+        setPb(96, '轉換深度圖...');
+        depthUrl = rawToDataUrl(res.depth);
+        setPb(100, '完成！');
+        launchViewer();
+    } catch (err) {
+        console.error(err);
+        hideLoad();
+        alert('深度估算失敗：' + err.message +
+              '\n\n請確認使用 Chrome 最新版，或改用 python gen_depth.py 生成深度圖。');
+    }
+}
+
+function rawToDataUrl(raw) {
+    const c = document.createElement('canvas');
+    c.width = raw.width; c.height = raw.height;
+    const ctx = c.getContext('2d');
+    const id = ctx.createImageData(raw.width, raw.height);
+    const src = raw.data, ch = raw.channels ?? 1;
+    if (ch === 1) {
+        for (let i = 0; i < src.length; i++) {
+            id.data[i*4]=id.data[i*4+1]=id.data[i*4+2]=src[i]; id.data[i*4+3]=255;
+        }
+    } else { id.data.set(src); }
+    ctx.putImageData(id, 0, 0);
+    return c.toDataURL('image/png');
+}
+
+// ═══════════════════════════════════════════════════════
+// Loading helpers
+// ═══════════════════════════════════════════════════════
+function showLoad(m) {
+    document.getElementById('drop-zone').classList.add('hidden');
+    document.getElementById('loading').classList.remove('hidden');
+    setPb(0, m);
+}
+function hideLoad() { document.getElementById('loading').classList.add('hidden'); }
+function setPb(p, m) {
+    document.getElementById('pb-inner').style.width = p + '%';
+    if (m) document.getElementById('loading-sub').textContent = m;
+}
+
+// ═══════════════════════════════════════════════════════
+// Three.js launch
+// ═══════════════════════════════════════════════════════
+function launchViewer() {
+    hideLoad();
+    document.getElementById('panel').classList.add('visible');
+    document.getElementById('back-btn').classList.add('visible');
+
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.getElementById('viewer').appendChild(renderer.domElement);
+
+    scene  = new THREE.Scene();
+    scene.background = new THREE.Color(0x0d0d0d);
+    camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.01, 50);
+    camera.position.set(0, 0, 2);
+
+    orbitCtrl = new OrbitControls(camera, renderer.domElement);
+    orbitCtrl.enablePan    = true;
+    orbitCtrl.enableDamping = true;
+    orbitCtrl.dampingFactor = 0.08;
+    orbitCtrl.minDistance  = 0.3;
+    orbitCtrl.maxDistance  = 5;
+
+    const loader = new THREE.TextureLoader();
+    const cTex = loader.load(photoUrl);
+    const dTex = loader.load(depthUrl, () => renderer.render(scene, camera));
+    cTex.colorSpace = THREE.SRGBColorSpace;
+
+    const img = new Image();
+    img.onload = () => {
+        imgAspect = img.naturalWidth / img.naturalHeight;
+        buildParMesh(cTex, dTex);
+        buildDisMesh(cTex, dTex);
+        setMode('parallax');
+    };
+    img.src = photoUrl;
+
+    window.addEventListener('mousemove', e => {
+        tMouse.set( (e.clientX / window.innerWidth  - 0.5),
+                   -(e.clientY / window.innerHeight - 0.5));
+    });
+    window.addEventListener('resize', onResize);
+    requestAnimationFrame(animate);
+}
+
+// Plane dimensions
+const pw = () => Math.max(imgAspect, 1);
+const ph = () => Math.max(1 / imgAspect, 1);
+
+// ── Parallax shader ────────────────────────────────────
+const VERT = `varying vec2 vUv;
+void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`;
+const FRAG = `precision highp float;
+uniform sampler2D colorTex, depthTex;
+uniform vec2 mouse; uniform float strength, focus, invertD;
+varying vec2 vUv;
+void main() {
+    float d = texture2D(depthTex, vUv).r;
+    d = mix(d, 1.-d, invertD);
+    vec2 uv2 = clamp(vUv - mouse*(d-focus)*strength, .001, .999);
+    vec4 c = texture2D(colorTex, uv2);
+    vec2 cu = vUv-.5;
+    gl_FragColor = vec4(c.rgb*(1.-dot(cu,cu)*.5), c.a);
+}`;
+
+function buildParMesh(cTex, dTex) {
+    parMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(pw(), ph()),
+        new THREE.ShaderMaterial({
+            uniforms: {
+                colorTex: { value: cTex }, depthTex: { value: dTex },
+                mouse: { value: new THREE.Vector2() },
+                strength: { value: 0.06 }, focus: { value: 0.5 }, invertD: { value: 0 },
+            },
+            vertexShader: VERT, fragmentShader: FRAG,
+        })
+    );
+    scene.add(parMesh);
+}
+
+function buildDisMesh(cTex, dTex) {
+    disMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(pw(), ph(), 256, 256),
+        new THREE.MeshStandardMaterial({
+            map: cTex, displacementMap: dTex,
+            displacementScale: 0.35, displacementBias: -0.17,
+            roughness: 1, metalness: 0,
+        })
+    );
+    disMesh.visible = false;
+    scene.add(disMesh);
+    scene.add(new THREE.AmbientLight(0xffffff, 2));
+    const dl = new THREE.DirectionalLight(0xffffff, 0.4);
+    dl.position.set(1,1,2); scene.add(dl);
+}
+
+// ── Object mode: depth layer extraction ───────────────
+const LAYER_NAMES = ['背景', '遠景', '中景', '近景', '前景'];
+const NUM_LAYERS  = 5;
+
+async function buildLayerMeshes() {
+    showLoad('正在切割深度圖層...');
+    layerMeshes.forEach(m => scene.remove(m));
+    layerMeshes = [];
+    if (dragCtrl) { dragCtrl.dispose(); dragCtrl = null; }
+
+    const [pImg, dImg] = await Promise.all([loadImg(photoUrl), loadImg(depthUrl)]);
+    const W = pImg.naturalWidth, H = pImg.naturalHeight;
+
+    // Downsample heavy images for speed
+    const MAXDIM = 1200;
+    const scale  = W > MAXDIM ? MAXDIM / W : 1;
+    const W2 = Math.round(W * scale), H2 = Math.round(H * scale);
+
+    const pData = canvasPixels(pImg, W2, H2);
+    const dData = canvasPixels(dImg, W2, H2);
+
+    const layerUrls = [];
+
+    for (let li = 0; li < NUM_LAYERS; li++) {
+        const minD = li / NUM_LAYERS;
+        const maxD = (li + 1) / NUM_LAYERS;
+        const feather = 0.03;
+
+        const out = document.createElement('canvas');
+        out.width = W2; out.height = H2;
+        const ctx = out.getContext('2d');
+        const id  = ctx.createImageData(W2, H2);
+
+        for (let i = 0; i < W2 * H2; i++) {
+            const d = dData[i * 4] / 255;
+            let a = 1;
+            if (d < minD) a = Math.max(0, 1 - (minD - d) / feather);
+            if (d > maxD) a = Math.max(0, 1 - (d - maxD) / feather);
+            id.data[i*4  ] = pData[i*4  ];
+            id.data[i*4+1] = pData[i*4+1];
+            id.data[i*4+2] = pData[i*4+2];
+            id.data[i*4+3] = Math.round(a * 255);
+        }
+        ctx.putImageData(id, 0, 0);
+        layerUrls.push(out.toDataURL('image/png'));
+
+        // Create mesh
+        const tex = new THREE.CanvasTexture(out);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const zPos = -(li / (NUM_LAYERS - 1)) * 0.4;  // spread 0 to -0.4
+
+        const mesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(pw(), ph()),
+            new THREE.MeshBasicMaterial({
+                map: tex, transparent: true, alphaTest: 0.04,
+                side: THREE.DoubleSide, depthWrite: false,
+            })
+        );
+        mesh.position.z = zPos;
+        mesh.userData = { li, origPos: mesh.position.clone() };
+        scene.add(mesh);
+        layerMeshes.push(mesh);
+    }
+
+    // DragControls — left-click + drag moves objects
+    dragCtrl = new DragControls(layerMeshes, camera, renderer.domElement);
+    dragCtrl.addEventListener('dragstart', () => { orbitCtrl.enabled = false; });
+    dragCtrl.addEventListener('drag', e => {
+        // Restrict drag to XY plane (don't change Z via mouse)
+        e.object.position.z = e.object.userData.origPos.z;
+    });
+    dragCtrl.addEventListener('dragend', () => { orbitCtrl.enabled = true; });
+
+    // Hover highlight
+    dragCtrl.addEventListener('hoveron',  e => {
+        const li = e.object.userData.li;
+        highlightLayer(li);
+    });
+    dragCtrl.addEventListener('hoveroff', () => highlightLayer(-1));
+
+    buildLayerPanel(layerUrls);
+    hideLoad();
+}
+
+// ── Layer panel UI ─────────────────────────────────────
+function buildLayerPanel(thumbUrls) {
+    const rows = document.getElementById('layer-rows');
+    rows.innerHTML = '';
+    layerMeshes.forEach((m, li) => {
+        const card = document.createElement('div');
+        card.className = 'layer-card'; card.dataset.li = li;
+        card.innerHTML = `
+            <div class="lname">${LAYER_NAMES[li]}</div>
+            <img class="lthumb" src="${thumbUrls[li]}">
+            <span class="eye-btn on" title="顯示/隱藏">👁</span>`;
+        card.querySelector('.eye-btn').onclick = ev => {
+            ev.stopPropagation();
+            m.visible = !m.visible;
+            ev.target.classList.toggle('on', m.visible);
+        };
+        card.onclick = () => selectLayer(li);
+        rows.appendChild(card);
+    });
+    document.getElementById('layer-panel').classList.add('visible');
+    document.getElementById('hint').textContent =
+        '拖移物件 • 右鍵或右鍵拖曳旋轉 • 滾輪縮放';
+}
+
+function selectLayer(li) {
+    selLayer = li;
+    document.querySelectorAll('.layer-card').forEach((c, i) =>
+        c.classList.toggle('sel', i === li));
+    document.getElementById('layer-z').value = 0;
+}
+
+function highlightLayer(li) {
+    // Outline by scaling the selected mesh slightly (subtle)
+    layerMeshes.forEach((m, i) => {
+        const s = (i === li) ? 1.003 : 1;
+        m.scale.set(s, s, 1);
+    });
+}
+
+window.moveLayerZ = dz => {
+    if (selLayer < 0) return;
+    const m = layerMeshes[selLayer];
+    m.position.z = m.userData.origPos.z + dz;
+};
+
+window.resetLayers = () => {
+    layerMeshes.forEach(m => {
+        m.position.copy(m.userData.origPos);
+        m.visible = true;
+    });
+    document.querySelectorAll('.eye-btn').forEach(e => e.classList.add('on'));
+    document.getElementById('layer-z').value = 0;
+};
+
+// ═══════════════════════════════════════════════════════
+// Mode switching
+// ═══════════════════════════════════════════════════════
+window.setMode = async mode => {
+    curMode = mode;
+
+    if (parMesh) parMesh.visible = mode === 'parallax';
+    if (disMesh) disMesh.visible = mode === 'displace';
+    layerMeshes.forEach(m => { m.visible = mode === 'object'; });
+
+    orbitCtrl.enabled = mode !== 'parallax';
+    orbitCtrl.minPolarAngle  = mode === 'object' ? 0 : Math.PI/2 - 0.5;
+    orbitCtrl.maxPolarAngle  = mode === 'object' ? Math.PI : Math.PI/2 + 0.5;
+    orbitCtrl.minAzimuthAngle = mode === 'object' ? -Infinity : -0.5;
+    orbitCtrl.maxAzimuthAngle = mode === 'object' ?  Infinity :  0.5;
+
+    if (dragCtrl) dragCtrl.enabled = mode === 'object';
+
+    document.getElementById('par-controls').style.display =
+        mode === 'object' ? 'none' : '';
+    document.getElementById('layer-panel').classList.toggle('visible', mode === 'object');
+
+    document.getElementById('hint').textContent =
+        mode === 'parallax' ? '移動滑鼠改變視角' :
+        mode === 'displace'  ? '拖曳旋轉 • 滾輪縮放' :
+        '拖移物件 • 右鍵旋轉 • 滾輪縮放';
+
+    ['par','dis','obj'].forEach((k, i) => {
+        const m = ['parallax','displace','object'][i];
+        document.getElementById(`btn-${k}`).classList.toggle('active', mode === m);
+    });
+
+    if (mode === 'object' && layerMeshes.length === 0)
+        await buildLayerMeshes();
+};
+
+// ═══════════════════════════════════════════════════════
+// Parameter controls
+// ═══════════════════════════════════════════════════════
+window.setStr  = v => {
+    document.getElementById('v-str').textContent = v;
+    if (parMesh) parMesh.material.uniforms.strength.value = v / 1000 * 2;
+    if (disMesh) disMesh.material.displacementScale = v / 100 * 0.7;
+};
+window.setSens = v => {
+    document.getElementById('v-sens').textContent = v;
+    sens = v / 100;
+};
+window.setFoc  = v => {
+    document.getElementById('v-foc').textContent = v;
+    if (parMesh) parMesh.material.uniforms.focus.value = v / 100;
+};
+window.setInvert = on => {
+    if (parMesh) parMesh.material.uniforms.invertD.value = on ? 1 : 0;
+    if (disMesh) disMesh.material.displacementScale *= -1;
+};
+
+// ═══════════════════════════════════════════════════════
+// Animate
+// ═══════════════════════════════════════════════════════
+function animate() {
+    requestAnimationFrame(animate);
+    mouse.x += (tMouse.x - mouse.x) * 0.04;
+    mouse.y += (tMouse.y - mouse.y) * 0.04;
+    if (parMesh && curMode === 'parallax')
+        parMesh.material.uniforms.mouse.value.set(mouse.x * sens, mouse.y * sens);
+    orbitCtrl.update();
+    renderer.render(scene, camera);
+}
+
+function onResize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+// ═══════════════════════════════════════════════════════
+// Back / cleanup
+// ═══════════════════════════════════════════════════════
+window.goBack = () => {
+    if (renderer) {
+        renderer.dispose();
+        const v = document.getElementById('viewer');
+        while (v.firstChild) v.removeChild(v.firstChild);
+    }
+    if (dragCtrl) { dragCtrl.dispose(); dragCtrl = null; }
+    window.removeEventListener('resize', onResize);
+    document.getElementById('panel').classList.remove('visible');
+    document.getElementById('back-btn').classList.remove('visible');
+    document.getElementById('layer-panel').classList.remove('visible');
+    document.getElementById('drop-zone').classList.remove('hidden');
+    renderer = scene = camera = orbitCtrl = parMesh = disMesh = null;
+    layerMeshes = []; selLayer = -1;
+    photoUrl = depthUrl = null;
+};
+
+// ═══════════════════════════════════════════════════════
+// Helpers
+// ═══════════════════════════════════════════════════════
+function loadImg(url) {
+    return new Promise((res, rej) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => res(img);
+        img.onerror = rej;
+        img.src = url;
+    });
+}
+function canvasPixels(img, w, h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+    return ctx.getImageData(0, 0, w, h).data;
+}
+</script>
+</body>
+</html>

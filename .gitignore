@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.env
+
+# 深度圖輸出（本機產生）
+*_depth.png
+
+# 本機暫存
+*.log
